@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pro Document Scanner </title>
+  <!-- Cropper -->
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
+  <style>
+    /* ---------- THEME / CONTRAST FIXES (both dark & light) ---------- */
+    :root{
+      --bg:#0f1114; --card:#151718; --muted:#9aa0a6; --accent:#4fc3f7; --btn:#2979ff; --glass: rgba(255,255,255,0.03);
+      --text:#e8eef3; --footer:#9aa0a6; --ghost-border: rgba(255,255,255,0.08); --input-bg: rgba(255,255,255,0.03);
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,system-ui,Arial; background:var(--bg); color:var(--text); transition: background .25s, color .25s}
+    header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:linear-gradient(180deg,#0b0c0d, #101214);box-shadow:0 4px 18px rgba(0,0,0,0.6)}
+    header h1{font-size:18px;margin:0}
+    header .small{color:var(--muted);font-size:13px}
+
+    .container{padding:18px;max-width:1200px;margin:20px auto}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    .card{background:linear-gradient(180deg,var(--card), #121314);border-radius:14px;padding:12px;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+    button.btn{background:var(--btn);color:white;border:none;padding:10px 16px;border-radius:24px;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.5);font-weight:600}
+    button.ghost{background:transparent;border:1px solid var(--ghost-border);color:var(--muted);padding:8px 12px;border-radius:18px;cursor:pointer}
+    input[type=file]{display:inline-block}
+
+    input, select { background: var(--input-bg); color: var(--text); border:1px solid rgba(255,255,255,0.04); padding:8px; border-radius:10px; outline:none }
+    input::placeholder{ color: #9aa0a6 }
+
+    #preview{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:14px}
+    .thumb{border-radius:10px;overflow:hidden;background:var(--glass);padding:8px;position:relative}
+    .thumb img{width:100%;height:220px;object-fit:cover;border-radius:8px;display:block}
+    .thumb .meta{display:flex;justify-content:space-between;align-items:center;padding-top:8px}
+    .thumb .meta .actions{display:flex;gap:6px;flex-wrap:wrap}
+    #cameraWrap{display:flex;gap:12px;align-items:flex-start}
+    video#camera{width:360px;border-radius:10px;background:#000; cursor:pointer}
+
+    /* modal/editor */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:90}
+    .modal.open{display:flex}
+    .editor{width:95%;max-width:980px;background:#0e0f10;padding:14px;border-radius:12px}
+    .editor .row{display:flex;gap:12px}
+    .editor img{max-width:100%;display:block}
+    .controls-col{display:flex;flex-direction:column;gap:8px;min-width:220px}
+    label small{display:block;color:var(--muted);font-size:12px}
+
+    footer.appfoot{margin-top:18px;text-align:center;color:var(--footer);font-style:italic}
+    .muted{color:var(--muted)}
+
+    /* OCR Viewer */
+    #ocrModal .card{max-width:720px;width:95%}
+    #ocrText{white-space:pre-wrap;max-height:420px;overflow:auto;color:#cfe9ff;padding:12px;background:rgba(255,255,255,0.03);border-radius:8px}
+
+    /* responsive */
+    @media (max-width:900px){video#camera{width:260px} .editor .row{flex-direction:column}}
+
+    /* Light theme (contrast adjustments) */
+    body.light{
+      --bg:#f6f7f9; --card:#ffffff; --muted:#57606a; --accent:#0066cc; --btn:#0b66ff; --glass: rgba(0,0,0,0.03);
+      --text:#111; --footer:#555; --ghost-border: rgba(0,0,0,0.08); --input-bg:#ffffff;
+    }
+    body.light .editor{background:#fff}
+    body.light .card{box-shadow:0 6px 18px rgba(0,0,0,0.06)}
+    body.light .thumb{background:rgba(0,0,0,0.02)}
+    body.light #ocrText{color:#111;background:#f2f4f6}
+
+    /* ---------- SPLASH / WELCOME ---------- */
+    #splash {
+      position: fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:999;
+      background: radial-gradient( circle at 20% 20%, rgba(79,195,247,0.12), transparent 20%), linear-gradient(135deg,#061018 0%, #0b1220 50%);
+      color: white; flex-direction:column; gap:18px;
+      transition: opacity .4s ease, visibility .4s;
+    }
+    #splash.hidden{ opacity:0; visibility:hidden; pointer-events:none }
+    #splash .logo {
+      width:140px; height:140px; border-radius:18px; background:linear-gradient(135deg,#2979ff,#4fc3f7); display:flex; align-items:center; justify-content:center; font-size:38px; font-weight:700; box-shadow:0 12px 40px rgba(0,0,0,0.5)
+    }
+    #splash small{ color:rgba(255,255,255,0.8) }
+
+    /* ensure buttons readable on small screens */
+    @media (max-width:480px){
+      header{padding:10px}
+      .controls{gap:8px}
+      .btn{padding:8px 12px}
+    }
+  </style>
+</head>
+<body>
+  <!-- SPLASH (shown on load for 2.5s) -->
+  <div id="splash" aria-hidden="true">
+    <div class="logo">PDF</div>
+    <div style="text-align:center">
+      <div style="font-weight:700;font-size:18px">Welcome to Pro Document Scanner</div>
+      <small>Optimizing camera…</small>
+    </div>
+  </div>
+
+  <header>
+    <div>
+      <h1>📄 Pro Document Scanner</h1>
+      <div class="small muted">Dark mode • Rounded UI • Pro features</div>
+    </div>
+    <div style="text-align:right;display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="ghost" id="themeToggle" aria-label="Toggle theme">🌗</button>
+      </div>
+      <div class="small muted">Launched by ANISH SMART LINKS </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="card controls">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" id="openCameraBtn">📷 Open Camera (Default)</button>
+        <label class="ghost" id="browseLabel" style="padding:8px 12px;border-radius:18px;cursor:pointer;display:inline-flex;align-items:center;gap:8px">
+          📁 <input id="fileInput" type="file" accept="image/*" multiple style="display:none">
+          Browse Images
+        </label>
+        <button class="ghost" id="autoCropAll">✂️ Auto Crop All</button>
+        <select id="filterSelect" style="padding:8px;border-radius:10px;background:transparent;color:inherit;border:none">
+          <option value="none">Filter: None</option>
+          <option value="bw">Black & White</option>
+          <option value="grayscale">Grayscale</option>
+          <option value="sharpen">Sharpen</option>
+          <option value="enhance">Enhance</option>
+        </select>
+        <button class="btn" id="applyFilterBtn">Apply Filter to Selected</button>
+        
+
+        <!-- Changed: original Save as PDF replaced by Share PDF -->
+        <button class="btn" id="sharePdfBtn">📤 Share PDF</button>
+
+        <!-- New: separate Save PDF button to always save locally (for mobile fallback) -->
+        <button class="btn" id="savePdfLocalBtn">💾 Save PDF</button>
+
+        <button class="ghost" id="saveImagesBtn">🖼️ Save as Images</button>
+      </div>
+
+      <div style="margin-left:auto;display:flex;gap:10px;align-items:center">
+        <input id="pdfPassword" placeholder="(optional) PDF password" style="padding:8px;border-radius:12px;background:#0b0c0d;border:1px solid rgba(255,255,255,0.04);color:#fff">
+        <button class="ghost" id="historyBtn">📂 History</button>
+        <button class="ghost" id="clearAll">🗑️ Clear All</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div id="cameraWrap">
+        <div style="flex:1">
+          <div class="muted">Camera Preview (click video to capture)</div>
+          <video id="camera" autoplay playsinline></video>
+        </div>
+        <div style="flex:2">
+          <div class="muted">Pages Preview</div>
+          <div id="preview"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div class="muted">Tips: Click camera video to capture. Click a thumbnail to Edit / Delete / Move.</div>
+        <div class="muted"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <strong class="muted"></strong> <span style="margin-left:8px"></span>
+    </div>
+
+    <!-- Editor Modal -->
+    <div id="editorModal" class="modal">
+      <div class="editor card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong>Edit Page</strong>
+          <div><button id="closeEditor" class="ghost">Close</button></div>
+        </div>
+        <div class="row">
+          <div style="flex:1">
+            <div style="background:#0a0b0c;border-radius:8px;padding:8px">
+              <img id="editorImage" src="" alt="edit image">
+            </div>
+          </div>
+          <div class="controls-col">
+            <label>Crop / Rotate <small>Use drag handles to fine-tune</small></label>
+            <button class="ghost" id="rotateLeft">⟲ Rotate Left</button>
+            <button class="ghost" id="rotateRight">⟳ Rotate Right</button>
+
+            <label>Filters</label>
+            <select id="editorFilter">
+              <option value="none">None</option>
+              <option value="bw">Black & White</option>
+              <option value="grayscale">Grayscale</option>
+              <option value="sharpen">Sharpen</option>
+              <option value="enhance">Enhance</option>
+            </select>
+            <button class="btn" id="applyEdit">Apply</button>
+
+            <label>Other</label>
+            <button class="ghost" id="autoCropCurrent">Auto Edge Crop</button>
+            <button class="ghost" id="extractTextBtn"> this page</button>
+            <button class="ghost" id="deletePageBtn">🗑️ Delete Page</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- History Modal -->
+    <div id="historyModal" class="modal">
+      <div class="editor card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong>History (Local)</strong>
+          <div><button id="closeHistory" class="ghost">Close</button></div>
+        </div>
+        <div id="historyList" style="max-height:420px;overflow:auto"></div>
+      </div>
+    </div>
+
+    <!-- OCR Modal -->
+    <div id="" class="modal">
+      <div class="editor card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong> Extracted Text</strong>
+          <div><button id="closeOcr" class="ghost">Close</button></div>
+        </div>
+        <pre id="" style="white-space:pre-wrap;max-height:420px;overflow:auto;color:#cfe9ff"></pre>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn" id="copyTextBtn">Copy text</button>
+          <button class="btn" id="saveTextBtn">Save text</button>
+          <button class="btn" id="shareTextBtn">Share text</button>
+          <div style="margin-left:auto"><button class="ghost" id="toggleTheme">Dark/Light</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="loader" style="display:none;margin-top:18px;text-align:center">Loading heavy modules... please wait</div>
+
+    <footer class="appfoot">Launched by ANISH SMART LINKS</footer>
+  </div>
+
+  <!-- Libraries -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+  <script src="https://docs.opencv.org/4.5.5/opencv.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+  <script>
+  // ------------------------- Core state -------------------------
+  const pages = []; // {id, dataUrl, name, created}
+  let selectedIndex = -1;
+  let cropper = null;
+  let cvReady = false;
+  let tesseractWorker = null;
+  let loadingWorker = false;
+
+  // Show splash for ~2.5s then hide
+  const splash = document.getElementById('splash');
+  window.addEventListener('load', ()=> {
+    setTimeout(()=>{ splash.classList.add('hidden'); }, 2500);
+  });
+
+  // OpenCV ready
+  if (typeof cv !== 'undefined'){
+    cv['onRuntimeInitialized']=()=>{ cvReady = true; console.log('OpenCV ready'); }
+  }
+
+  // Helpers
+  function uid(){return Math.random().toString(36).slice(2,9)}
+  function el(q){return document.querySelector(q)}
+  function els(q){return Array.from(document.querySelectorAll(q))}
+
+  // DOM refs
+  const fileInput = el('#fileInput');
+  const preview = el('#preview');
+  const camera = el('#camera');
+  const openCameraBtn = el('#openCameraBtn');
+  const autoCropAllBtn = el('#autoCropAll');
+  const applyFilterBtn = el('#applyFilterBtn');
+  const filterSelect = el('#filterSelect');
+  const sharePdfBtn = el('#sharePdfBtn'); // replaced save -> share
+  const savePdfLocalBtn = el('#savePdfLocalBtn'); // new local save
+  const saveImagesBtn = el('#saveImagesBtn');
+  const ocrBtn = el('#ocrBtn');
+  const pdfPassword = el('#pdfPassword');
+  const clearAllBtn = el('#clearAll');
+  const historyBtn = el('#historyBtn');
+
+  const editorModal = el('#editorModal');
+  const editorImage = el('#editorImage');
+  const closeEditor = el('#closeEditor');
+  const applyEdit = el('#applyEdit');
+  const autoCropCurrent = el('#autoCropCurrent');
+  const extractTextBtn = el('#extractTextBtn');
+  const deletePageBtn = el('#deletePageBtn');
+  const rotateLeft = el('#rotateLeft');
+  const rotateRight = el('#rotateRight');
+  const editorFilter = el('#editorFilter');
+
+  const historyModal = el('#historyModal');
+  const historyList = el('#historyList');
+  const closeHistory = el('#closeHistory');
+
+  const ocrModal = el('#ocrModal');
+  const ocrText = el('#ocrText');
+  const closeOcr = el('#closeOcr');
+  const copyTextBtn = el('#copyTextBtn');
+  const saveTextBtn = el('#saveTextBtn');
+  const shareTextBtn = el('#shareTextBtn');
+  const toggleOcrTheme = el('#toggleOcrTheme');
+
+  const loader = el('#loader');
+  const themeToggle = el('#themeToggle');
+
+// ------------------------- Camera -------------------------
+
+let localStream = null;
+let usingFrontCamera = false;
+const captureCanvas = document.createElement("canvas");
+
+async function startCamera() {
+
+  if (localStream) {
+    localStream.getTracks().forEach(track => track.stop());
+  }
+
+  try {
+
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: usingFrontCamera ? "user" : "environment",
+
+        // HIGH QUALITY SETTINGS
+        width: { ideal: 4096 },
+        height: { ideal: 2160 },
+        focusMode: "continuous"
+      },
+      audio: false
+    });
+
+    camera.srcObject = localStream;
+    await camera.play();
+
+  } catch (e) {
+    alert("Camera error: " + e.message);
+  }
+}
+
+
+// 📸 PERFECT QUALITY CAPTURE
+async function captureFromVideo() {
+
+  const videoTrack = localStream.getVideoTracks()[0];
+  const settings = videoTrack.getSettings();
+
+  const width = settings.width || camera.videoWidth;
+  const height = settings.height || camera.videoHeight;
+
+  captureCanvas.width = width;
+  captureCanvas.height = height;
+
+  const ctx = captureCanvas.getContext("2d");
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  ctx.drawImage(camera, 0, 0, width, height);
+
+  // VERY LOW COMPRESSION
+  const dataUrl = captureCanvas.toDataURL("image/jpeg", 1.0);
+
+  addPage(dataUrl);
+}
+
+
+// 🔁 Switch Camera
+async function switchCamera() {
+
+  usingFrontCamera = !usingFrontCamera;
+
+  await startCamera();
+}
+
+
+// Events
+openCameraBtn.addEventListener("click", startCamera);
+camera.addEventListener("click", captureFromVideo);
+
+
+// Switch button
+const switchBtn = document.createElement("button");
+switchBtn.textContent = "🔄 Switch Camera";
+switchBtn.className = "ghost";
+switchBtn.onclick = switchCamera;
+
+document.querySelector(".controls").appendChild(switchBtn);
+
+
+// Auto start camera
+startCamera();
+
+  // ------------------------- File browse -------------------------
+  fileInput.addEventListener('change',(ev)=>{
+    const files = Array.from(ev.target.files || []);
+    files.forEach(f=>{
+      const reader = new FileReader();
+      reader.onload = (e)=> addPage(e.target.result);
+      reader.readAsDataURL(f);
+    })
+    fileInput.value = '';
+  })
+
+  // ------------------------- Add / Preview / Render -------------------------
+  function addPage(dataUrl){
+    const id = uid();
+    pages.push({id, dataUrl, name:`Scan_${new Date().toISOString()}`, created: Date.now()});
+    renderPreview();
+  }
+
+  function renderPreview(){
+    preview.innerHTML = '';
+    pages.forEach((p,i)=>{
+      const div = document.createElement('div'); div.className='thumb';
+      // build content
+      const img = document.createElement('img'); img.src = p.dataUrl; img.alt = `page-${i}`;
+      const meta = document.createElement('div'); meta.className='meta';
+      const left = document.createElement('div'); left.style.fontSize='12px'; left.style.color='var(--muted)'; left.textContent = `Page ${i+1}`;
+      const actions = document.createElement('div'); actions.className='actions';
+      // buttons
+      const btnEdit = document.createElement('button'); btnEdit.className='ghost'; btnEdit.textContent='Edit';
+      btnEdit.addEventListener('click',()=> openEditor(i));
+      const btnOcr = document.createElement('button'); btnOcr.className='ghost';
+      btnOcr.addEventListener('click',()=> extractOCR(i));
+      const btnUp = document.createElement('button'); btnUp.className='ghost'; btnUp.textContent='↑';
+      btnUp.addEventListener('click',()=> { if(i<=0) return; pages.splice(i-1,0,pages.splice(i,1)[0]); renderPreview(); });
+      const btnDown = document.createElement('button'); btnDown.className='ghost'; btnDown.textContent='↓';
+      btnDown.addEventListener('click',()=> { if(i>=pages.length-1) return; pages.splice(i+1,0,pages.splice(i,1)[0]); renderPreview(); });
+      const btnDel = document.createElement('button'); btnDel.className='ghost'; btnDel.textContent='Del';
+      btnDel.addEventListener('click',()=> { if(!confirm('Delete page '+(i+1)+'?')) return; pages.splice(i,1); renderPreview(); });
+
+      actions.appendChild(btnEdit); actions.appendChild(btnOcr); actions.appendChild(btnUp); actions.appendChild(btnDown); actions.appendChild(btnDel);
+      meta.appendChild(left); meta.appendChild(actions);
+      div.appendChild(img); div.appendChild(meta);
+      preview.appendChild(div);
+    })
+  }
+
+  // ------------------------- Editor modal -------------------------
+  function openEditor(index){
+    selectedIndex = index;
+    const p = pages[index];
+    editorImage.src = p.dataUrl;
+    editorModal.classList.add('open');
+
+    // init cropper
+    setTimeout(()=>{
+      if(cropper) cropper.destroy();
+      cropper = new Cropper(editorImage, {viewMode:1, autoCrop:true, background:false, movable:true, zoomable:true, rotatable:true});
+    },250)
+  }
+  closeEditor.addEventListener('click',()=>{ editorModal.classList.remove('open'); if(cropper) cropper.destroy(); cropper=null; selectedIndex=-1; })
+
+  rotateLeft.addEventListener('click',()=>{ if(cropper) cropper.rotate(-90); })
+  rotateRight.addEventListener('click',()=>{ if(cropper) cropper.rotate(90); })
+
+  applyEdit.addEventListener('click',async ()=>{
+    if(!cropper) return;
+    const canvas = cropper.getCroppedCanvas({imageSmoothingQuality:'high'});
+    const filter = editorFilter.value;
+    const dataUrl = await applyCanvasFilter(canvas, filter);
+    pages[selectedIndex].dataUrl = dataUrl;
+    pages[selectedIndex].name = pages[selectedIndex].name || ('Scan_'+new Date().toISOString());
+    renderPreview();
+    editorModal.classList.remove('open'); if(cropper) cropper.destroy(); cropper=null; selectedIndex=-1;
+  })
+
+  deletePageBtn.addEventListener('click',()=>{ if(selectedIndex>=0) { if(confirm('Delete this page?')){ pages.splice(selectedIndex,1); renderPreview(); editorModal.classList.remove('open'); if(cropper) cropper.destroy(); cropper=null; selectedIndex=-1; } } })
+
+  // ------------------------- Filters (canvas) -------------------------
+  async function applyCanvasFilter(canvasOrImage, filter){
+    return new Promise((res)=>{
+      let canvas = canvasOrImage;
+      if(!(canvas instanceof HTMLCanvasElement)){
+        canvas = document.createElement('canvas'); canvas.width = canvasOrImage.width; canvas.height = canvasOrImage.height;
+        const ctx = canvas.getContext('2d'); ctx.drawImage(canvasOrImage,0,0);
+      }
+      const ctx = canvas.getContext('2d'); const imgData = ctx.getImageData(0,0,canvas.width,canvas.height);
+      const data = imgData.data;
+      if(filter==='none'){ res(canvas.toDataURL('image/jpeg',0.92)); return; }
+      if(filter==='grayscale' || filter==='bw'){
+        for(let i=0;i<data.length;i+=4){ const v = 0.299*data[i]+0.587*data[i+1]+0.114*data[i+2]; data[i]=data[i+1]=data[i+2]=v; }
+        if(filter==='bw'){ for(let i=0;i<data.length;i+=4){ const v = data[i]; const t = v>150?255:0; data[i]=data[i+1]=data[i+2]=t; } }
+        ctx.putImageData(imgData,0,0); res(canvas.toDataURL('image/jpeg',0.92)); return;
+      }
+      if(filter==='sharpen' || filter==='enhance'){
+        const w = canvas.width, h = canvas.height;
+        const src = new Uint8ClampedArray(data);
+        const out = new Uint8ClampedArray(data.length);
+        const kernel = filter==='sharpen'? [0,-1,0,-1,5,-1,0,-1,0] : [0,-1,0,-1,6,-1,0,-1,0];
+        const kSum = kernel.reduce((a,b)=>a+b,0)||1;
+        for(let y=1;y<h-1;y++){
+          for(let x=1;x<w-1;x++){
+            for(let c=0;c<3;c++){
+              let idx = (y*w + x)*4 + c; let v=0; let k=0;
+              for(let ky=-1;ky<=1;ky++) for(let kx=-1;kx<=1;kx++){
+                const ix = x+kx, iy=y+ky; const sidx = (iy*w + ix)*4 + c; v += src[sidx]*kernel[k++]
+              }
+              v = Math.min(255, Math.max(0, v / kSum)); out[idx]=v;
+            }
+            const aidx = (y*w + x)*4 + 3; out[aidx]=src[aidx];
+          }
+        }
+        for(let i=0;i<data.length;i++) data[i]=out[i]||data[i];
+        ctx.putImageData(imgData,0,0); res(canvas.toDataURL('image/jpeg',0.92)); return;
+      }
+      res(canvas.toDataURL('image/jpeg',0.92));
+    })
+  }
+
+  applyFilterBtn.addEventListener('click', async ()=>{
+    const f = filterSelect.value; if(!f || f==='none') return alert('Choose a filter first');
+    if(selectedIndex>=0){
+      const img = new Image(); img.onload=()=>{
+        const c = document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; c.getContext('2d').drawImage(img,0,0);
+        applyCanvasFilter(c,f).then(d=>{ pages[selectedIndex].dataUrl = d; renderPreview(); alert('Filter applied'); })
+      }; img.src = pages[selectedIndex].dataUrl;
+    }else{
+      for(let i=0;i<pages.length;i++){
+        const img = new Image(); img.src = pages[i].dataUrl; await new Promise(r=>img.onload=r);
+        const c = document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight; c.getContext('2d').drawImage(img,0,0);
+        const d = await applyCanvasFilter(c,f); pages[i].dataUrl=d;
+      }
+      renderPreview(); alert('Filter applied to all pages');
+    }
+  })
+
+  // ------------------------- Auto edge detect (OpenCV) -------------------------
+  async function autoEdgeCropImage(dataUrl){
+    if(!cvReady) { alert('OpenCV not ready yet. Wait a few seconds and retry.'); return dataUrl; }
+    return new Promise((resolve)=>{
+      const img = new Image(); img.crossOrigin='anonymous';
+      img.onload = ()=>{
+        const canvas = document.createElement('canvas'); canvas.width=img.width; canvas.height=img.height; const ctx=canvas.getContext('2d'); ctx.drawImage(img,0,0);
+        let src = cv.imread(canvas);
+        let gray = new cv.Mat(); let blurred = new cv.Mat(); let edged = new cv.Mat();
+        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY, 0);
+        cv.GaussianBlur(gray, blurred, new cv.Size(5,5), 0);
+        cv.Canny(blurred, edged, 50, 150);
+        let contours = new cv.MatVector(); let hierarchy = new cv.Mat();
+        cv.findContours(edged, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+        let maxArea=0, maxCnt=null;
+        for(let i=0;i<contours.size();i++){
+          const cnt = contours.get(i);
+          const area = cv.contourArea(cnt);
+          if(area>maxArea){ maxArea=area; maxCnt=cnt; }
+        }
+        if(!maxCnt){ src.delete(); gray.delete(); blurred.delete(); edged.delete(); contours.delete(); hierarchy.delete(); resolve(dataUrl); return; }
+        const peri = cv.arcLength(maxCnt, true);
+        const approx = new cv.Mat(); cv.approxPolyDP(maxCnt, approx, 0.02*peri, true);
+        if(approx.rows!==4){ src.delete(); gray.delete(); blurred.delete(); edged.delete(); contours.delete(); hierarchy.delete(); approx.delete(); resolve(dataUrl); return; }
+        const pts = [];
+        for(let i=0;i<4;i++){ pts.push({x: approx.intAt(i,0), y: approx.intAt(i,1)}); }
+        pts.sort((a,b)=>a.x - b.x);
+        const left = pts.slice(0,2).sort((a,b)=>a.y-b.y);
+        const right = pts.slice(2,4).sort((a,b)=>a.y-b.y);
+        const ordered = [left[0], right[0], right[1], left[1]];
+        const widthA = Math.hypot(ordered[2].x-ordered[3].x, ordered[2].y-ordered[3].y);
+        const widthB = Math.hypot(ordered[1].x-ordered[0].x, ordered[1].y-ordered[0].y);
+        const maxW = Math.max(widthA, widthB);
+        const heightA = Math.hypot(ordered[1].x-ordered[2].x, ordered[1].y-ordered[2].y);
+        const heightB = Math.hypot(ordered[0].x-ordered[3].x, ordered[0].y-ordered[3].y);
+        const maxH = Math.max(heightA, heightB);
+        const srcTri = cv.matFromArray(4,1,cv.CV_32FC2, [ordered[0].x,ordered[0].y, ordered[1].x,ordered[1].y, ordered[2].x,ordered[2].y, ordered[3].x,ordered[3].y]);
+        const dstTri = cv.matFromArray(4,1,cv.CV_32FC2, [0,0, maxW-1,0, maxW-1,maxH-1, 0,maxH-1]);
+        const M = cv.getPerspectiveTransform(srcTri, dstTri);
+        let dstMat = new cv.Mat(); cv.warpPerspective(cv.imread(canvas), dstMat, M, new cv.Size(maxW, maxH), cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar());
+        const outCanvas = document.createElement('canvas'); outCanvas.width = maxW; outCanvas.height=maxH; cv.imshow(outCanvas, dstMat);
+        const result = outCanvas.toDataURL('image/jpeg',0.92);
+        // cleanup
+        src.delete(); gray.delete(); blurred.delete(); edged.delete(); contours.delete(); hierarchy.delete(); approx.delete(); srcTri.delete(); dstTri.delete(); M.delete(); dstMat.delete();
+        resolve(result);
+      }
+      img.src = dataUrl;
+    })
+  }
+
+  autoCropAllBtn.addEventListener('click', async ()=>{
+    if(pages.length===0) return alert('No pages');
+    if(!cvReady) { alert('OpenCV not ready. Wait a bit and try again.'); return; }
+    loader.style.display='block';
+    for(let i=0;i<pages.length;i++){
+      try{ pages[i].dataUrl = await autoEdgeCropImage(pages[i].dataUrl); renderPreview(); }catch(e){console.error(e)}
+    }
+    loader.style.display='none'; alert('Auto-crop done');
+  })
+
+  autoCropCurrent.addEventListener('click', async ()=>{
+    if(selectedIndex<0) return alert('No page selected');
+    if(!cvReady) return alert('OpenCV not ready');
+    editorImage.style.filter='brightness(0.9)';
+    const res = await autoEdgeCropImage(pages[selectedIndex].dataUrl);
+    editorImage.src = res;
+    if(cropper){ cropper.replace(res); }
+  })
+
+  // ------------------------- OCR (Tesseract.js) - fixed using worker -------------------------
+  async function ensureTesseractWorker() {
+    if(tesseractWorker) return tesseractWorker;
+    if(loadingWorker) return new Promise(r => {
+      const wait = setInterval(()=>{ if(tesseractWorker){ clearInterval(wait); r(tesseractWorker); } }, 200);
+    });
+    loadingWorker = true;
+    try{
+      tesseractWorker = Tesseract.createWorker({
+        logger: m => {
+          // show progress in OCR modal if open
+          try {
+            if (m.status && ocrModal.classList.contains('open')) {
+              if (m.progress !== undefined) {
+                const pct = Math.round(m.progress * 100);
+                ocrText.textContent = `${m.status} — ${pct}%`;
+              } else {
+                ocrText.textContent = m.status;
+              }
+            }
+            console.log('Tesseract:', m);
+          } catch(e){ console.warn(e) }
+        }
+      });
+      await tesseractWorker.load();
+      await tesseractWorker.loadLanguage('eng');
+      await tesseractWorker.initialize('eng');
+      loadingWorker = false;
+      return tesseractWorker;
+    }catch(e){
+      loadingWorker = false;
+      tesseractWorker = null;
+      throw e;
+    }
+  }
+
+  async function extractOCR(index) {
+    if (!pages[index]) return alert('Page not found');
+    ocrText.textContent = "Starting ... (this may take time)";
+    ocrModal.classList.add("open");
+    try {
+      const worker = await ensureTesseractWorker();
+      // use dataUrl directly (worker handles it). show intermediate status via logger.
+      const { data: { text } } = await worker.recognize(pages[index].dataUrl);
+      ocrText.textContent = (text || "(no text found)").trim();
+    } catch (e) {
+      console.error(e);
+      ocrText.textContent = "OCR error: " + (e.message || e);
+    }
+  }
+
+  extractTextBtn.addEventListener("click", () => {
+    if (selectedIndex >= 0) extractOCR(selectedIndex);
+    else alert("No page selected");
+  });
+
+  // OCR modal copy/share actions
+  copyTextBtn.addEventListener('click', ()=>{ navigator.clipboard && ocrText.textContent ? navigator.clipboard.writeText(ocrText.textContent).then(()=>alert('Copied')): alert('Copy not available') })
+  saveTextBtn.addEventListener('click', ()=>{ const blob = new Blob([ocrText.textContent || ''], {type:'text/plain'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'ocr.txt'; a.click(); URL.revokeObjectURL(a.href); })
+  shareTextBtn.addEventListener('click', async ()=>{ try{ if(navigator.share){ await navigator.share({text: ocrText.textContent}); } else alert('Share not supported on this device') }catch(e){console.warn(e)} })
+  closeOcr.addEventListener('click', ()=> ocrModal.classList.remove('open'))
+
+  // ------------------------- PDF export (jsPDF) - share + save separated -------------------------
+  async function generatePdfBlob() {
+    if(pages.length===0) throw new Error('No pages to export');
+    const { jsPDF } = window.jspdf;
+    const password = pdfPassword.value.trim();
+    const options = { unit:'mm', format:'a4', compress:true };
+    if(password){ options.encryption = { userPassword: password, ownerPassword: password, userPermissions: ['print','copy'] }; }
+    const doc = new jsPDF(options);
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+
+    for(let i=0;i<pages.length;i++){
+      if(i>0) doc.addPage();
+      const img = pages[i].dataUrl;
+      await new Promise((r)=>{
+        const image = new Image(); image.onload = ()=>{
+          const ratio = Math.min((pageW-20)/image.width, (pageH-30)/image.height);
+          const w = image.width * ratio; const h = image.height * ratio;
+          const x = (pageW - w)/2; const y = 10;
+          doc.addImage(image, 'JPEG', x, y, w, h);
+          doc.setFontSize(9); doc.setTextColor(140);
+          doc.text('Launched by ANISH SMART LINKS', 10, pageH - 10);
+          r();
+        }
+        image.src = img;
+      })
+    }
+    const blob = doc.output('blob');
+    return { blob, filename: 'Scan_'+(new Date().toISOString().replace(/[:.]/g,'-'))+'.pdf' };
+  }
+
+  // Share PDF (primary action on replaced button)
+  sharePdfBtn.addEventListener('click', async ()=>{
+    try {
+      if(pages.length===0) return alert('No pages to export');
+      const { blob, filename } = await generatePdfBlob();
+      // try navigator.share with files first
+      if(navigator.canShare && navigator.canShare({ files: [new File([blob], filename, { type: 'application/pdf' })] })){
+        try {
+          await navigator.share({ files: [new File([blob], filename, { type: 'application/pdf' })], title: filename });
+          // optionally save to history
+          saveToHistory(filename, pages);
+          return;
+        } catch (e) {
+          // user cancelled or share failed — fallback to save
+          console.warn('Share failed or cancelled', e);
+        }
+      }
+      // fallback: trigger download
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+      saveToHistory(filename, pages);
+    } catch (e) {
+      alert('Export error: '+(e.message||e));
+    }
+  });
+
+  // Save PDF locally (always downloads)
+  savePdfLocalBtn.addEventListener('click', async ()=>{
+    try {
+      if(pages.length===0) return alert('No pages to export');
+      const { blob, filename } = await generatePdfBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
+      saveToHistory(filename, pages);
+      alert('Saved to device: ' + filename);
+    } catch (e) {
+      alert('Save error: '+(e.message||e));
+    }
+  });
+
+  saveImagesBtn.addEventListener('click', ()=>{
+    if(pages.length===0) return alert('No pages');
+    pages.forEach((p,i)=>{
+      const a = document.createElement('a'); a.href = p.dataUrl; a.download = (p.name || 'Scan')+'_'+(i+1)+'.jpg'; document.body.appendChild(a); a.click(); a.remove();
+    })
+  })
+
+  // ------------------------- History (localStorage) -------------------------
+  function saveToHistory(filename, pagesArr){
+    try{
+      const history = JSON.parse(localStorage.getItem('scanner_history')||'[]');
+      const copyPages = pagesArr.map(p=>p.dataUrl);
+      history.unshift({id:uid(), name: filename, ts: Date.now(), pages: copyPages});
+      if(history.length>50) history.pop();
+      localStorage.setItem('scanner_history', JSON.stringify(history));
+      // no alert here to avoid spam
+    }catch(e){ console.error('History save error',e) }
+  }
+
+  historyBtn.addEventListener('click', ()=>{ openHistory(); })
+  closeHistory.addEventListener('click', ()=>historyModal.classList.remove('open'))
+
+  function openHistory(){
+    const history = JSON.parse(localStorage.getItem('scanner_history')||'[]');
+    historyList.innerHTML = '';
+    if(history.length===0){ historyList.innerHTML = '<div class="muted">No history saved yet</div>'; historyModal.classList.add('open'); return; }
+    history.forEach((h,idx)=>{
+      const div = document.createElement('div'); div.style.padding='8px 0'; div.style.borderBottom='1px solid rgba(255,255,255,0.03)';
+      div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><strong style="font-size:13px">${h.name}</strong><div class="muted" style="font-size:12px">${new Date(h.ts).toLocaleString()}</div></div><div style="display:flex;gap:8px"> <button class="ghost loadBtn" data-idx="${idx}">Load</button> <button class="ghost downloadBtn" data-idx="${idx}">Download</button> <button class="ghost deleteBtn" data-idx="${idx}">Delete</button></div></div>`;
+      historyList.appendChild(div);
+    })
+    // attach events
+    historyList.querySelectorAll('.loadBtn').forEach(btn=>btn.addEventListener('click', (e)=>{ loadHistoryItem(e.target.dataset.idx); }));
+    historyList.querySelectorAll('.downloadBtn').forEach(btn=>btn.addEventListener('click', (e)=>{ downloadHistoryItem(e.target.dataset.idx); }));
+    historyList.querySelectorAll('.deleteBtn').forEach(btn=>btn.addEventListener('click', (e)=>{ deleteHistoryItem(e.target.dataset.idx); }));
+    historyModal.classList.add('open');
+  }
+
+  function loadHistoryItem(idx){ const history = JSON.parse(localStorage.getItem('scanner_history')||'[]'); const item = history[idx]; if(!item) return; pages.length=0; item.pages.forEach(p=>pages.push({id:uid(),dataUrl:p,name:item.name,created:item.ts})); renderPreview(); historyModal.classList.remove('open'); }
+  async function downloadHistoryItem(idx){ const history = JSON.parse(localStorage.getItem('scanner_history')||'[]'); const item = history[idx]; if(!item) return; const { jsPDF } = window.jspdf; const doc = new jsPDF({unit:'mm',format:'a4'}); for(let i=0;i<item.pages.length;i++){ if(i>0) doc.addPage(); await new Promise(r=>{ const img=new Image(); img.onload=()=>{ const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight(); const ratio=Math.min((pageW-20)/img.width,(pageH-30)/img.height); const w=img.width*ratio,h=img.height*ratio; const x=(pageW-w)/2,y=10; doc.addImage(img,'JPEG',x,y,w,h); doc.setFontSize(9); doc.setTextColor(140); doc.text('Launched by ANISH SMART LINKS',10,pageH-10); r(); }; img.src=item.pages[i]; }) } const filename = item.name || ('scan_'+Date.now()+'.pdf'); doc.save(filename); }
+  function deleteHistoryItem(idx){ if(!confirm('Delete this history?')) return; const history = JSON.parse(localStorage.getItem('scanner_history')||'[]'); history.splice(idx,1); localStorage.setItem('scanner_history', JSON.stringify(history)); openHistory(); }
+
+  // ------------------------- Clear All -------------------------
+  clearAllBtn.addEventListener('click', ()=>{ if(confirm('Clear all pages?')){ pages.length=0; renderPreview(); } })
+
+  // ------------------------- Utility: Image to Blob -------------------------
+  function dataURLToBlob(dataurl){ const arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1], bstr = atob(arr[1]); let n=bstr.length; const u8arr = new Uint8Array(n); while(n--) u8arr[n]=bstr.charCodeAt(n); return new Blob([u8arr], {type:mime}); }
+
+  // ------------------------- Theme toggle -------------------------
+  themeToggle.addEventListener('click', ()=>{ document.body.classList.toggle('light'); })
+  toggleOcrTheme.addEventListener('click', ()=>{ document.body.classList.toggle('light'); })
+
+  // close modals on outside click
+  document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click', (ev)=>{ if(ev.target===m) m.classList.remove('open'); }))
+
+  // small cleanup when leaving page
+  window.addEventListener('beforeunload', ()=>{
+    if(tesseractWorker){ tesseractWorker.terminate(); tesseractWorker = null; }
+    if(localStream){ localStream.getTracks().forEach(t=>t.stop()); }
+  })
+  </script>
+</body>
+</html>
